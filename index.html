@@ -4036,6 +4036,64 @@ window.LIBV={lib_dash:vDash,lib_books:vBooks,lib_import:vImport,lib_lock:vLock,l
   };
 })();
 </script>
+<script>
+/* ===== GỬI ZALO (bán tự động): soạn tin riêng từng HS → copy + mở group Zalo ===== */
+(function(){
+const Z={cid:'',type:'att',date:'',tid:'',tpl:'',msg:{},sent:{},ai:{},busy:false,ep:localStorage.getItem('zaloAI')||''};
+const SIGN='Tổ Trợ giảng.';
+const ST={P:'có mặt',L:'đi muộn',A:'vắng không phép',E:'vắng có xin phép'};
+NAV.splice(NAV.findIndex(n=>n[0]==='students')+1,0,['zalo',ic('copy'),'Gửi Zalo']);
+window.LIBV=Object.assign(window.LIBV||{},{zalo:vZalo});
+const first=n=>String(n||'').trim();
+function monthStat(sid){ ensureAtt(mk(new Date())); let n=0,ok=0; Object.values(S.att||{}).filter(d=>!d.online).forEach(d=>{ const x=(d.marks||{})[sid]; if(x){ n++; if(x.s==='P'||x.s==='L') ok++; } }); return {n,ok}; }
+function scoreList(sid,cid){ return Object.values(S.tests).filter(t=>t.classId===cid&&(t.scores||{})[sid]!=null).sort((a,b)=>(a.date||'').localeCompare(b.date||'')).slice(-5).map(t=>({title:t.title,date:t.date,score:t.scores[sid],max:+t.max||10})); }
+function build(s){
+  const L=className(Z.cid), hd='['+L.toUpperCase()+'] ', g='Kính gửi Quý Phụ huynh em '+s.name+',\n';
+  if(Z.type==='att'){ const d=sessionFor(Z.cid,Z.date), m=d&&d.marks&&d.marks[s.id], ms=monthStat(s.id);
+    return hd+'THÔNG BÁO ĐIỂM DANH\n'+g+'Buổi học ngày '+fmtD(Z.date)+': '+(m?ST[m.s]||m.s:'chưa điểm danh')+'.\nChuyên cần tháng '+mk(new Date()).split('-').reverse().join('/')+': '+ms.ok+'/'+ms.n+' buổi'+(ms.n?' ('+Math.round(ms.ok/ms.n*100)+'%)':'')+'.\nTrân trọng,\n'+SIGN; }
+  if(Z.type==='test'){ const t=S.tests[Z.tid]; if(!t) return ''; const v=(t.scores||{})[s.id], cm=t.comments&&t.comments[s.id], avg=stuAvg(s.id);
+    return hd+'KẾT QUẢ KIỂM TRA\n'+g+'Bài "'+t.title+'" ('+fmtD(t.date)+'): '+(v==null?'chưa có điểm':v+'/'+(t.max||10))+'.\n'+(avg!=null?'Điểm trung bình hiện tại: '+avg.toFixed(2)+'.\n':'')+(cm&&cm.nx?'Nhận xét: '+cm.nx+'\n':'')+'Trân trọng,\n'+SIGN; }
+  if(Z.type==='fee'){ const f=feeOf(s.id,S.feeMonth), mm=S.feeMonth.split('-').reverse().join('/');
+    return hd+'THÔNG BÁO HỌC PHÍ THÁNG '+mm+'\n'+g+(f.due<=0?'Em chưa có khoản học phí tháng này.':f.paid>=f.due?'Em đã hoàn thành học phí tháng '+mm+' ('+money(f.due)+'). Cảm ơn Quý Phụ huynh!':'Học phí tháng '+mm+': '+money(f.due)+', đã đóng '+money(f.paid)+', còn thiếu '+money(f.due-f.paid)+'.')+'\nTrân trọng,\n'+SIGN; }
+  if(Z.type==='ai') return hd+'NHẬN XÉT HỌC TẬP\n'+g+(Z.ai[s.id]||'(Bấm "Claude viết nhận xét" để tạo nội dung)')+'\nTrân trọng,\n'+SIGN;
+  return Z.tpl.replace(/\{ten\}/g,s.name).replace(/\{lop\}/g,L);
+}
+const cur=s=>Z.msg[s.id]!=null?Z.msg[s.id]:build(s);
+window.zSet=(k,v)=>{ Z[k]=v; if(k==='cid'||k==='type'){ Z.msg={}; Z.sent={}; } render(); };
+window.zEdit=(id,v)=>{ Z.msg[id]=v; };
+window.zGroup=async(id,v)=>{ try{ await C('students').doc(id).update({zaloGroup:v.trim()}); toast('Đã lưu link group','ok'); }catch(e){ toast('Lỗi: '+e.message,'err'); } };
+window.zSend=id=>{ const s=S.students[id]; if(!s) return; const lk=(s.zaloGroup||'').trim(), ph=(s.parentPhone||s.phone||'').replace(/\D/g,'');
+  const url=lk||(ph?'https://zalo.me/'+ph:''); copyText(cur(s)); Z.sent[id]=1; if(url) window.open(url,'_blank','noopener'); else toast('HS chưa có link group/SĐT — đã copy tin','err'); render(); };
+window.zNext=()=>{ const s=zList().find(x=>!Z.sent[x.id]); if(s) zSend(s.id); else toast('Đã gửi hết danh sách','ok'); };
+window.zEp=v=>{ Z.ep=v.trim(); localStorage.setItem('zaloAI',Z.ep); };
+window.zAI=async()=>{ if(!Z.ep){ toast('Nhập URL Cloud Function Claude trước','err'); return; } Z.busy=true; render();
+  try{ const tk=await firebase.auth().currentUser.getIdToken(), L=zList(); let done=0;
+    for(const s of L){ const ms=monthStat(s.id), r=await fetch(Z.ep,{method:'POST',headers:{'Content-Type':'application/json',Authorization:'Bearer '+tk},body:JSON.stringify({name:s.name,class:className(Z.cid),attendance:ms,scores:scoreList(s.id,Z.cid),note:s.note||''})});
+      const j=await r.json(); if(!r.ok) throw new Error(j.error||r.status); Z.ai[s.id]=j.text; delete Z.msg[s.id]; if(++done%3===0) render(); }
+    toast('Claude đã viết xong '+done+' nhận xét','ok'); }catch(e){ toast('Lỗi Claude: '+e.message,'err'); }
+  Z.busy=false; render(); };
+function zList(){ return Z.cid?classStudents(Z.cid).filter(s=>s.active!==false).sort(byName):[]; }
+function vZalo(){
+  const cls=activeClasses(); if(!cls.length) return '<h2 class="pt">Gửi Zalo</h2><div class="mt16">'+noClass()+'</div>';
+  if(!Z.cid||!S.classes[Z.cid]) Z.cid=cls[0].id; if(!Z.date) Z.date=dk(new Date()); ensureAtt(mk(new Date())); if(can('canFees')) ensureFees(S.feeMonth);
+  const tests=Object.values(S.tests).filter(t=>t.classId===Z.cid).sort((a,b)=>(b.date||'').localeCompare(a.date||'')); if(!Z.tid||!S.tests[Z.tid]||S.tests[Z.tid].classId!==Z.cid) Z.tid=tests[0]?tests[0].id:'';
+  const T=[['att','Điểm danh'],['test','Kết quả kiểm tra'],['ai','Nhận xét do Claude viết'],['custom','Tin tự soạn']].concat(can('canFees')?[['fee','Học phí']]:[]), L=zList(), nS=L.filter(s=>Z.sent[s.id]).length;
+  const opt=(a,v)=>a.map(x=>'<option value="'+x[0]+'" '+(x[0]===v?'selected':'')+'>'+esc(x[1])+'</option>').join('');
+  return '<h2 class="pt">Gửi thông báo Zalo</h2><div class="muted mb16">Soạn tin riêng cho từng học sinh → bấm Gửi: tin được sao chép và mở group Zalo của HS (chưa có link group thì mở Zalo theo SĐT phụ huynh). Dán và gửi.</div>'+
+  '<div class="card"><div class="cols2"><div class="field"><label>Lớp</label><select class="inp" onchange="zSet(\'cid\',this.value)">'+classOpts(Z.cid)+'</select></div><div class="field"><label>Loại thông báo</label><select class="inp" onchange="zSet(\'type\',this.value)">'+opt(T,Z.type)+'</select></div></div>'+
+  (Z.type==='att'?'<div class="field"><label>Ngày học</label><input class="inp" type="date" value="'+Z.date+'" onchange="zSet(\'date\',this.value)"></div>':'')+
+  (Z.type==='test'?'<div class="field"><label>Bài kiểm tra</label><select class="inp" onchange="zSet(\'tid\',this.value)">'+(tests.length?tests.map(t=>'<option value="'+t.id+'" '+(t.id===Z.tid?'selected':'')+'>'+esc(t.title)+' · '+fmtD(t.date)+'</option>').join(''):'<option>Lớp chưa có bài kiểm tra</option>')+'</select></div>':'')+
+  (Z.type==='custom'?'<div class="field"><label>Nội dung (dùng {ten}, {lop})</label><textarea class="inp" rows="5" oninput="Z_tpl(this.value)">'+esc(Z.tpl)+'</textarea></div>':'')+
+  (Z.type==='ai'?'<div class="field"><label>URL Cloud Function Claude</label><input class="inp" value="'+esc(Z.ep)+'" placeholder="https://...cloudfunctions.net/zaloComment" onchange="zEp(this.value)"></div><button class="btn pri" '+(Z.busy?'disabled':'')+' onclick="zAI()">'+(Z.busy?'Claude đang viết…':'Claude viết nhận xét cho cả lớp')+'</button> <span class="small muted">Đọc điểm danh + điểm số của từng HS. Bạn xem và sửa trước khi gửi.</span>':'')+
+  '</div><div class="row between mt16"><b>'+L.length+' học sinh · đã gửi '+nS+'</b><button class="btn pri" onclick="zNext()">Gửi HS tiếp theo ▶</button></div>'+
+  '<div class="mt12">'+L.map(s=>'<div class="card mb12"><div class="row between"><b class="lnk" onclick="stuProfile(\''+s.id+'\')">'+esc(s.name)+'</b><div class="row">'+(Z.sent[s.id]?'<span class="pill pill-grn">Đã gửi</span>':'<span class="pill pill-gray">Chưa gửi</span>')+'<button class="btn sm pri" onclick="zSend(\''+s.id+'\')">Gửi</button></div></div>'+
+   '<input class="inp mt8" placeholder="Link group Zalo của HS (https://zalo.me/g/...)" value="'+esc(s.zaloGroup||'')+'" onchange="zGroup(\''+s.id+'\',this.value)">'+
+   '<textarea class="inp mt8" rows="6" oninput="zEdit(\''+s.id+'\',this.value)">'+esc(cur(s))+'</textarea></div>').join('')+'</div>';
+}
+window.Z_tpl=v=>{ Z.tpl=v; };
+})();
+</script>
+
 </body>
 
 </html>
