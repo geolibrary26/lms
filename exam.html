@@ -250,7 +250,7 @@ const dOf=r=>r.day||new Date(r.t+7*36e5).toISOString().slice(0,10);
 const ans=x=>{let k=Q.indexOf(x);return x[2]+(EX[k]?"\n\nMở rộng: "+EX[k]:"")};
 function sh(a){return a.map(x=>[Math.random(),x]).sort((a,b)=>a[0]-b[0]).map(x=>x[1])}
 async function http(base,p,m,b,q,rt){let t=U?await U.getIdToken(!!rt):null;let qq=(q||"")+(t?(q?"&":"?")+"auth="+t:"");
- let r=await fetch(base+p+".json"+qq,{method:m,headers:{"Content-Type":"application/json"},body:b!==undefined?JSON.stringify(b):undefined});
+ let r=await fetch(base+p+".json"+qq,{method:m,headers:{"Content-Type":"application/json"},body:(b!==undefined&&b!==0&&m!=="GET")?JSON.stringify(b):undefined});
  if(r.status==401&&U&&!rt)return http(base,p,m,b,q,1);
  if(!r.ok){let x="";try{x=(await r.json()).error||""}catch(_){}throw new Error(r.status==401?"401 – Firebase từ chối quyền ghi (kiểm tra Rules / đăng nhập lại)":"lỗi "+r.status+(x?" – "+x:""))}return r.json()}
 const api=(p,m,b,q)=>http(DB,p,m,b,q),apiP=(p,m,b,q)=>http(PG,p,m,b,q);
