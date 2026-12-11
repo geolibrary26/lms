@@ -245,17 +245,19 @@ const dk=()=>new Date(Date.now()-new Date().getTimezoneOffset()*6e4).toISOString
 const dOf=r=>r.day||new Date(r.t-new Date().getTimezoneOffset()*6e4).toISOString().slice(0,10);
 const ans=x=>{let k=Q.indexOf(x);return x[2]+(EX[k]?"\n\nMở rộng: "+EX[k]:"")};
 function sh(a){return a.map(x=>[Math.random(),x]).sort((a,b)=>a[0]-b[0]).map(x=>x[1])}
-async function http(base,p,m,b,q){let t=U?await U.getIdToken():null;q=(q||"")+(t?(q?"&":"?")+"auth="+t:"");
- let r=await fetch(base+p+".json"+q,{method:m,headers:{"Content-Type":"application/json"},body:b?JSON.stringify(b):undefined});if(!r.ok)throw new Error("lỗi "+r.status);return r.json()}
+async function http(base,p,m,b,q,rt){let t=U?await U.getIdToken(!!rt):null;let qq=(q||"")+(t?(q?"&":"?")+"auth="+t:"");
+ let r=await fetch(base+p+".json"+qq,{method:m,headers:{"Content-Type":"application/json"},body:b!==undefined?JSON.stringify(b):undefined});
+ if(r.status==401&&U&&!rt)return http(base,p,m,b,q,1);
+ if(!r.ok){let x="";try{x=(await r.json()).error||""}catch(_){}throw new Error(r.status==401?"401 – Firebase từ chối quyền ghi (kiểm tra Rules / đăng nhập lại)":"lỗi "+r.status+(x?" – "+x:""))}return r.json()}
 const api=(p,m,b,q)=>http(DB,p,m,b,q),apiP=(p,m,b,q)=>http(PG,p,m,b,q);
 const lg=()=>{try{return JSON.parse(localStorage.oe||"[]")}catch(_){return[]}};
 const sv=r=>{try{let l=lg().filter(x=>x.id!=r.id);l.push(r);localStorage.oe=JSON.stringify(l.slice(-100))}catch(_){}};
 function toast(m){let d=document.createElement("div");d.className="toast";d.textContent=m;document.body.appendChild(d);setTimeout(()=>d.remove(),2600)}
 function cp(t){(navigator.clipboard?navigator.clipboard.writeText(t):Promise.reject()).then(()=>toast("Đã sao chép link")).catch(()=>prompt("Sao chép link:",t))}
-function calc(r){let cats={},ra=r.r||[];[...new Set(Object.keys(CATS).concat(r.qs.map(x=>x.c)))].forEach(k=>{let id=r.qs.map((x,j)=>x.c==k?j:-1).filter(j=>j>=0);if(id.length){let ok=id.filter(j=>ra[j]>=0);cats[k]={id,ok:ok.length,lv:ok.length?Math.min(3,Math.round(ok.reduce((t,j)=>t+ra[j],0)/ok.length)):null}}});let a=ra.filter(x=>x>=0);return{cats,all:a.length?a.reduce((x,y)=>x+y,0)/a.length:0,na:a.length}}
+function calc(r){let cats={},ra=r.r||[];[...new Set(Object.keys(CATS).concat(r.qs.map(x=>x.c)))].forEach(k=>{let id=r.qs.map((x,j)=>x.c==k?j:-1).filter(j=>j>=0);if(id.length){let ok=id.filter(j=>ra[j]>=0);cats[k]={id,ok:ok.length,lv:ok.length?Math.min(3,Math.round(ok.reduce((t,j)=>t+ra[j],0)/ok.length)):null}}});let a=ra.filter(x=>x>=0);return{cats,all:a.length?a.reduce((x,y)=>x+y,0)/a.length:0,na:a.length,mn:a.length?Math.min(...a):0}}
 const tg=v=>v>=0?`<span class="tag ${LC[v]}">${IC[v]} ${LV[v]}</span>`:'<span class="tag wn">Bỏ qua — hết thời gian ca</span>';
-const vd=r=>{let d=calc(r);return d.na?verdict(d.all):["","CHƯA KIỂM TRA ĐƯỢC CÂU NÀO","wn"]};
-const verdict=a=>a>=2?["","ĐÃ HỌC BÀI","ok"]:a>=1?["","CHƯA HỌC BÀI KĨ","wn"]:["","CHƯA HỌC BÀI","bad"];
+const vd=r=>{let d=calc(r);return d.na?verdict(d.all,d.mn):["","CHƯA KIỂM TRA ĐƯỢC CÂU NÀO","wn"]};
+const verdict=(a,mn)=>a>=1.5&&mn>=1?["","ĐÃ HỌC BÀI","ok"]:a>=1?["","CHƯA HỌC BÀI KĨ","wn"]:["","CHƯA HỌC BÀI","bad"];
 function resHTML(r,m){let d=calc(r),v=vd(r),n=r.r.filter(x=>x>=2).length,cm=r.cm||{},cn=k=>CATS[k]||((r.qs.find(y=>y.c==k)||{}).cn)||k;
  let box=k=>m=="adm"?`<textarea id="cm_${k}" rows="2" placeholder="Nhận xét thêm của trợ giảng...">${e(cm[k]||"")}</textarea>`:cm[k]?`<div class="ta"><b>Trợ giảng nhận xét:</b> ${e(cm[k])}</div>`:"";
  let all=box("all");
@@ -319,7 +321,7 @@ async function del(id){let r=S.recs.find(x=>x.id==id);if(!r||!confirm("Xóa lư�
 const SHEET_ID="1TvI5xiJVy8qT52dZ64ZeAWiH11FDaqXuFq74hmJNtqM";
 const TAB="Học sinh";
 const norm=s=>String(s||"").normalize("NFC").trim().toLowerCase().replace(/\s+/g," ");
-const VT=a=>a>=2?"Đã học bài":a>=1?"Chưa học bài kĩ":"Chưa học bài";
+const VT=(a,mn)=>a>=1.5&&mn>=1?"Đã học bài":a>=1?"Chưa học bài kĩ":"Chưa học bài";
 const WD=["CN","T2","T3","T4","T5","T6","T7"];
 S.sch=[];S.schT=0;S.sd=dk();
 async function loadSched(){
@@ -380,7 +382,7 @@ function report(){let iso=S.sd,L=S.sch.filter(x=>x.iso==iso).sort((a,b)=>a.gio.l
  let warn=0,bl=L.map(x=>{let kq;
   if(absent(x)&&!hasRes(x)){let p=permit(x);if(!p){p="";warn++}
    kq="Học sinh vắng mặt"+(p?" "+p:"")+". Tổ Trợ giảng đã xếp lịch kiểm tra bù cho HS."}
-  else{let r=recOf(x);if(r){let d=calc(r);kq=!d.na?"Chưa kiểm tra được câu nào (hết thời gian ca)":d.all.toFixed(1)+"/3 ("+VT(d.all)+")"+(d.na<r.qs.length?" — tính trên "+d.na+"/"+r.qs.length+" câu đã kiểm tra":"")}else{kq="Chưa có kết quả";warn++}}
+  else{let r=recOf(x);if(r){let d=calc(r);kq=!d.na?"Chưa kiểm tra được câu nào (hết thời gian ca)":d.all.toFixed(1)+"/3 ("+VT(d.all,d.mn)+")"+(d.na<r.qs.length?" — tính trên "+d.na+"/"+r.qs.length+" câu đã kiểm tra":"")}else{kq="Chưa có kết quả";warn++}}
   return "Học sinh: "+x.n+"\nLớp: "+x.lop+"\nNgày: "+dayLbl(iso)+"\nCa số: "+caNo(x)+"\nThời gian: "+x.gio+"\nKết quả: "+kq}).join("\n\n");
  let t="[BÁO CÁO TÌNH HÌNH KIỂM TRA 1:1 NGÀY "+iso.split("-").reverse().slice(0,2).join("/")+"]\nKính gửi Quý phụ huynh,\nTổ Trợ giảng xin thông báo Kết quả kiểm tra lí thuyết 1:1 như sau:\n\n"+bl+"\n\nKết quả kiểm tra đã được đẩy lên tài khoản cá nhân trên GeoLibrary App. Quý phụ huynh và các em vui lòng vào App để xem thông tin chi tiết.\nTrân trọng!";
  (navigator.clipboard?navigator.clipboard.writeText(t):Promise.reject()).then(()=>toast(warn?"Đã sao chép, nhưng còn "+warn+" mục cần kiểm tra lại":"Đã sao chép báo cáo")).catch(()=>prompt("Sao chép báo cáo:",t))}
