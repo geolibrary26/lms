@@ -246,7 +246,7 @@ const fmt=s=>String(Math.floor(s/60)).padStart(2,"0")+":"+String(s%60).padStart(
 const nid=()=>Date.now().toString(36)+Math.random().toString(36).slice(2,7);
 const link=id=>location.href.split("#")[0]+"#r="+id;
 const dk=()=>new Date(Date.now()-new Date().getTimezoneOffset()*6e4).toISOString().slice(0,10);
-const dOf=r=>r.day||new Date(r.t-new Date().getTimezoneOffset()*6e4).toISOString().slice(0,10);
+const dOf=r=>r.day||new Date(r.t+7*36e5).toISOString().slice(0,10);
 const ans=x=>{let k=Q.indexOf(x);return x[2]+(EX[k]?"\n\nMở rộng: "+EX[k]:"")};
 function sh(a){return a.map(x=>[Math.random(),x]).sort((a,b)=>a[0]-b[0]).map(x=>x[1])}
 async function http(base,p,m,b,q,rt){let t=U?await U.getIdToken(!!rt):null;let qq=(q||"")+(t?(q?"&":"?")+"auth="+t:"");
@@ -291,7 +291,7 @@ async function view(id){$(pub(hero("Kết quả Kiểm tra Lí thuyết","Chuyê
 function hsBlock(){return ph("Lịch sử kiểm tra","Lọc theo ngày, trợ giảng, học sinh")+`<div class="c"><div class="g"><div><label>Từ ngày</label><input type="date" id="f1" oninput="fl()"></div><div><label>Đến ngày</label><input type="date" id="f2" oninput="fl()"></div><div><label>Trợ giảng</label><select id="f3" onchange="fl()"></select></div><div><label>Học sinh</label><input id="f4" placeholder="Tìm theo tên..." oninput="fl()"></div></div><div class="row" style="margin-top:8px"><span class="mu" id="cnt"></span><button onclick="clr()">Xóa bộ lọc</button></div></div><div class="c" id="ls"></div>`}
 function panel(t){
  if(t=="sc"||t=="hs")return ph("Lịch kiểm tra & Lịch sử","Đồng bộ tự động từ Google Sheet • <span id='sst'></span>",`<button id="bi" onclick="infoKT()" title="Thông tin kiểm tra của ngày đang chọn">Thông tin kiểm tra</button><button class="b" onclick="report()">Sao chép báo cáo ngày</button><button id="bn" onclick="lichKT()" title="Thông báo lịch kiểm tra của ngày hôm sau (ngày đang chọn + 1)">Thông báo lịch</button><button onclick="diag()">Kiểm tra dữ liệu</button><button onclick="syncAll()">Đẩy các lượt chưa gửi lên app HS</button>`)
-  +`<div id="stt" class="sts"></div><div class="c"><div class="row" style="justify-content:flex-start"><button onclick="dayGo(-1)">‹</button><input type="date" id="sd" style="width:auto" oninput="setSd(this.value)"><button onclick="dayGo(1)">›</button><button onclick="setSd(dk());document.getElementById('sd').value=S.sd">Hôm nay</button><span class="mu">Đợt kiểm tra:</span>${batchSel(1)}</div></div><div class="c" id="sc"></div>`+hsBlock();
+  +`<div id="fbs" style="margin:8px 0"></div><div id="stt" class="sts"></div><div class="c"><div class="row" style="justify-content:flex-start"><button onclick="dayGo(-1)">‹</button><input type="date" id="sd" style="width:auto" oninput="setSd(this.value)"><button onclick="dayGo(1)">›</button><button onclick="setSd(dk());document.getElementById('sd').value=S.sd">Hôm nay</button><span class="mu">Đợt kiểm tra:</span>${batchSel(1)}</div></div><div class="c" id="sc"></div>`+hsBlock();
  if(t=="bt")return batchPanel();
  if(t=="bk")return bankPanel();
  if(t=="nw")return ph("Mở lượt kiểm tra mới","Chọn đợt kiểm tra rồi nhập thông tin học sinh")
@@ -301,7 +301,7 @@ function panel(t){
  return panel("sc")}
 function home(){clearInterval(S.tm);S.cur=null;let t=S.tab||"sc";if(t=="hs")t="sc";$(shell(panel(t),t));
  let g=k=>document.getElementById(k),f=S.f;if(g("f1")){g("f1").value=f.a||"";g("f2").value=f.b||"";g("f4").value=f.sRaw||""}if(g("sd"))g("sd").value=S.sd;
- sched();pgl();refreshSched();list();load();bsumUpd();if(t=="bt"){batchList();beDraw();loadCfg().then(batchList)}if(t=="bk"){bankView();loadCfg().then(bankView)}}
+ sched();pgl();fbStatus();refreshSched();list();load();bsumUpd();if(t=="bt"){batchList();beDraw();loadCfg().then(batchList)}if(t=="bk"){bankView();loadCfg().then(bankView)}}
 function dayGo(d){let dt=new Date(S.sd+"T00:00:00");dt.setDate(dt.getDate()+d);S.sd=dt.getFullYear()+"-"+String(dt.getMonth()+1).padStart(2,"0")+"-"+String(dt.getDate()).padStart(2,"0");let i=document.getElementById("sd");if(i)i.value=S.sd;sched()}
 function fl(){let g=k=>document.getElementById(k).value;S.f={a:g("f1"),b:g("f2"),by:g("f3"),s:g("f4").trim().toLowerCase(),sRaw:g("f4")};list()}
 function clr(){S.f={};home()}
@@ -312,12 +312,52 @@ function list(){let l=document.getElementById("ls");if(!l)return;let f=S.f;
  document.getElementById("cnt").textContent=a.length+"/"+S.recs.length+" lượt";
  l.innerHTML=a.length?a.map(r=>{let v=vd(r),own=U&&S.me&&(r.by==U.uid||S.me.role=="superadmin");
  return `<div class="li"><div><b>${e(r.n)}</b><div class="mu">${e(dOf(r))} • ${e(r.ca)} • ${e(r.gio)}${r.bn?" • TG: "+e(r.bn):""}</div></div><span class="tag ${v[2]}">${v[0]} ${v[1]}</span><div class="row"><button onclick="sum('${r.id}')">Xem</button><button onclick="cp(link('${r.id}'))">Link</button>${own?`<button class="dg" onclick="del('${r.id}')">Xóa</button>`:""}</div></div>`}).join(""):'<span class="mu">Không có lượt nào khớp.</span>'}
-async function loadRecs(){let l=lg();
- try{let o=await api("","GET",0,'?orderBy=%22%24key%22&limitToLast=500');l=[];if(o)Object.keys(o).forEach(k=>{let r=o[k];if(r&&r.qs&&r.r){r.id=k;normRec(r);l.push(r)}})}catch(_){}
- S.recs=l.sort((a,b)=>b.t-a.t)}
-async function load(){await loadRecs();await loadProg();if(!S.cur){list();sched();cv();pgl()}}
+/* ---------- Đồng bộ dữ liệu từ Firebase (nguồn chính) ---------- */
+const KEYQ=n=>'?orderBy=%22%24key%22&limitToLast='+n;
+const ns_get=()=>{try{return JSON.parse(localStorage.oens||"[]")}catch(_){return[]}};
+const ns_set=a=>{try{localStorage.oens=JSON.stringify(a)}catch(_){}};
+S.fb={};S.rm=null;S.pend=[];S.pe="";
+function pushRec(o,m){if(o)Object.keys(o).forEach(k=>{let r=o[k];if(r&&r.qs&&r.r){r.id=k;normRec(r);m[k]=r}})}
+async function loadRecs(full){
+ try{let m;
+  if(S.rm&&S.rmFull&&!full){
+   let k=(Date.now()-3*864e5).toString(36),o=await api("","GET",0,'?orderBy=%22%24key%22&startAt=%22'+k+'%22');
+   m=Object.assign({},S.rm);Object.keys(m).forEach(i=>{if(i>=k)delete m[i]});pushRec(o,m)}
+  else{let o,err=null;
+   for(const n of[500,150]){try{o=await api("","GET",0,KEYQ(n));err=null;S.lim=n;break}catch(x){err=x}}
+   if(err)throw err;m={};pushRec(o,m);S.rmFull=1;S.nKeys=o?Object.keys(o).length:0}
+  S.rm=m;S.fb={ok:1,err:"",t:Date.now()}}
+ catch(x){S.fb={ok:0,err:(x&&x.message)||String(x),t:S.fb.t};
+  if(!S.rm||!S.rmFull){S.rm={};S.rmFull=0;lg().forEach(r=>{if(r&&r.id&&r.qs&&r.r){normRec(r);S.rm[r.id]=r}})}}
+ S.recs=Object.values(S.rm).sort((a,b)=>b.t-a.t);
+ if(S.fb.ok){try{await flushLocal()}catch(_){}}
+ fbStatus()}
+/* Dữ liệu cũ nằm trong bộ nhớ máy này nhưng chưa có trên Firebase → tự đẩy lên */
+async function flushLocal(){if(!U||!S.me||!S.rmFull)return;
+ let srv=S.rm,minK=S.nKeys>=(S.lim||500)?Object.keys(srv).sort()[0]:"",ns=ns_get();
+ S.pend=lg().filter(r=>r&&r.id&&r.qs&&r.r&&!srv[r.id]&&(!minK||r.id>=minK));
+ let auto=S.pend.filter(r=>ns.includes(r.id)||r.by==U.uid),n=0;
+ for(const r of auto){try{await upOld(r);n++}catch(_){break}}
+ if(n){S.recs=Object.values(S.rm).sort((a,b)=>b.t-a.t);toast("Đã tự đồng bộ "+n+" lượt cũ lên Firebase");try{list();sched();cv()}catch(_){}}}
+async function upOld(r){let o=Object.assign({},r);delete o.id;if(!o.day)o.day=dOf(r);
+ await api("/"+r.id,"PUT",o);o.id=r.id;S.rm[r.id]=normRec(o);
+ S.pend=S.pend.filter(x=>x.id!=r.id);ns_set(ns_get().filter(i=>i!=r.id))}
+async function syncOld(){let p=(S.pend||[]).slice();if(!p.length)return toast("Không có dữ liệu cũ cần đồng bộ");
+ if(!confirm("Máy này có "+p.length+" lượt kiểm tra chưa có trên Firebase:\n"+p.slice(0,10).map(r=>"• "+r.n+" ("+dOf(r)+")").join("\n")+(p.length>10?"\n… và "+(p.length-10)+" lượt nữa":"")+"\n\nĐẩy lên Firebase để mọi thiết bị cùng thấy?"))return;
+ let ok=0,er="";for(const r of p){try{await upOld(r);ok++}catch(x){er=x.message;break}}
+ S.recs=Object.values(S.rm).sort((a,b)=>b.t-a.t);list();sched();cv();fbStatus();
+ toast(er?"Đã đồng bộ "+ok+"/"+p.length+" lượt; dừng do lỗi: "+er:"Đã đồng bộ "+ok+" lượt lên Firebase")}
+async function reloadAll(){toast("Đang tải lại từ Firebase...");await Promise.all([loadRecs(1),loadProg()]);sched();list();pgl();cv();fbStatus()}
+function fbStatus(){let el=document.getElementById("fbs");if(!el)return;let f=S.fb||{},np=Object.keys(S.prog).length,p=S.pend||[],h="";
+ h+=f.ok?`<span class="chip ok">Firebase: ${S.recs.length} lượt kết quả • ${np} đang kiểm tra • cập nhật ${new Date(f.t).toLocaleTimeString("vi-VN")}</span>`
+  :`<span class="chip bad">Không đọc được kết quả từ Firebase (${e(f.err||"chưa tải")}) — đang hiện dữ liệu tạm trên máy này, KHÔNG đầy đủ</span>`;
+ if(S.pe)h+=`<span class="chip bad">Không đọc được tiến độ (${e(S.pe)})</span>`;
+ h+=`<button onclick="reloadAll()" style="margin-top:8px">↻ Tải lại từ Firebase</button>`;
+ if(p.length)h+=`<button class="b" onclick="syncOld()" style="margin-top:8px">Đồng bộ ${p.length} lượt cũ trên máy này lên Firebase</button>`;
+ el.innerHTML=`<div class="row" style="justify-content:flex-start;gap:8px">${h}</div>`}
+async function load(){await loadRecs(1);await loadProg();if(!S.cur){list();sched();cv();pgl()}fbStatus()}
 async function del(id){let r=S.recs.find(x=>x.id==id);if(!r||!confirm("Xóa lượt kiểm tra của "+r.n+"? Không thể khôi phục."))return;
- try{await api("/"+id,"DELETE");if(r.sid)try{await http(TH,"/"+r.sid+"/"+id,"DELETE")}catch(_){}S.recs=S.recs.filter(x=>x.id!=id);try{localStorage.oe=JSON.stringify(lg().filter(x=>x.id!=id))}catch(_){}
+ try{await api("/"+id,"DELETE");if(r.sid)try{await http(TH,"/"+r.sid+"/"+id,"DELETE")}catch(_){}S.recs=S.recs.filter(x=>x.id!=id);if(S.rm)delete S.rm[id];try{localStorage.oe=JSON.stringify(lg().filter(x=>x.id!=id))}catch(_){}
   if(S.rec&&S.rec.id==id){S.rec=null;home()}else{list();sched()}toast("Đã xóa")}
  catch(x){toast("Không xóa được ("+x.message+")")}}
 
@@ -427,8 +467,12 @@ const PK=(n,day)=>"p_"+[...norm(n)].map(c=>/[a-z0-9]/.test(c)?c:c.charCodeAt(0).
 const unrated=-2;
 const pgDone=p=>bArr(p.r).filter(v=>v!=null&&v!=unrated).length;
 async function loadProg(){if(!U||!S.me)return;
- try{let o=await apiP("","GET",0,'?orderBy=%22%24key%22&limitToLast=300');S.prog={};
-  if(o)Object.keys(o).forEach(k=>{let p=o[k];if(p&&!p.d&&p.qi&&p.n)S.prog[k]=p})}catch(_){}}
+ try{let o,err=null;for(const n of[2000,300]){try{o=await apiP("","GET",0,KEYQ(n));err=null;break}catch(x){err=x}}
+  if(err)throw err;let m={};
+  if(o)Object.keys(o).forEach(k=>{let p=o[k];if(p&&!p.d&&p.qi&&p.n)m[k]=p;else if(p&&p.d&&p.upd&&Date.now()-p.upd>3*864e5)apiP("/"+k,"DELETE").catch(()=>{})});
+  S.prog=m;S.pe=""}
+ catch(x){S.pe=(x&&x.message)||String(x)}
+ fbStatus()}
 function pgl(){let a=Object.keys(S.prog).sort((x,y)=>S.prog[y].upd-S.prog[x].upd);
  let bg=document.getElementById("bpg");if(bg){bg.textContent=a.length;bg.style.display=a.length?"":"none"}
  let b=document.getElementById("pg");if(!b)return;
@@ -485,9 +529,12 @@ function go(d){let c=S.cur;if(d>0&&c.i==c.qs.length-1)return fin();clearInterval
 async function fin(){let c=S.cur;if(!c||c.done)return;let un=c.qs.filter((_,k)=>c.r[k]==null).length;if(un&&!confirm("Còn "+un+" câu chưa chấm. Kết thúc sẽ tính các câu này là bỏ qua (không tính điểm). Vẫn kết thúc?"))return;clearInterval(S.tm);clearTimeout(spT);c.done=true;
  S.rec={id:nid(),t:Date.now(),n:c.n,ca:c.ca,gio:c.gio,qs:c.qs.map(x=>({c:x[0],cn:CATS[x[0]]||x[0],q:x[1],a:ans(x)})),r:Array.from({length:c.qs.length},(_,k)=>c.r[k]==null?-1:c.r[k]),cm:{},nt:Array.from({length:c.qs.length},(_,k)=>(c.nt[k]||"").trim()),by:U.uid,bn:S.me.name,be:U.email,bt:c.bt||"",day:c.day||dk()};
  sv(S.rec);S.recs.unshift(S.rec);ch();sum(S.rec);
- await save(S.rec);await syncTheory(S.rec);
- try{await apiP("/"+c.key,"PUT",{d:1,n:c.n,day:c.day,upd:Date.now()});delete S.prog[c.key]}catch(_){}}
-async function save(r){let s=document.getElementById("st");try{await api("/"+r.id,"PUT",r);if(s)s.innerHTML='<span class="chip ok">Đã lưu lên Firebase</span>'}catch(x){if(s)s.innerHTML='<span class="chip bad">Chưa lưu được ('+e(x.message)+'). <a href="#" onclick="save(S.rec);return false">Thử lại</a></span>'}}
+ let saved=await save(S.rec);await syncTheory(S.rec);
+ if(saved){try{await apiP("/"+c.key,"PUT",{d:1,n:c.n,day:c.day,upd:Date.now()});delete S.prog[c.key]}catch(_){}}
+ else toast("Chưa lưu được kết quả lên Firebase — tiến độ vẫn được giữ, kết quả sẽ tự gửi lại khi có mạng")}
+async function save(r){let s=document.getElementById("st");
+ try{await api("/"+r.id,"PUT",r);ns_set(ns_get().filter(i=>i!=r.id));if(S.rm)S.rm[r.id]=r;if(s)s.innerHTML='<span class="chip ok">Đã lưu lên Firebase</span>';return true}
+ catch(x){ns_set([...new Set(ns_get().concat(r.id))]);if(s)s.innerHTML='<span class="chip bad">Chưa lưu được ('+e(x.message)+'). Kết quả được giữ trên máy này và sẽ tự gửi lại khi có mạng. <a href="#" onclick="save(S.rec);return false">Thử lại ngay</a></span>';return false}}
 function sum(r){if(typeof r=="string")r=S.recs.find(x=>x.id==r);S.rec=r;S.dirty=0;
  $(shell(ph("Kết quả: "+e(r.n),e(r.ca)+" • "+e(r.gio)+(r.bn?" • TG: "+e(r.bn):""),'<button onclick="print()">In</button><button class="b" onclick="leave(\'sc\')">← Về lịch kiểm tra</button>')
  +`<div class="c np"><h2>Link kết quả gửi cho học sinh</h2><div class="row" style="flex-wrap:nowrap"><input id="lk" readonly value="${e(link(r.id))}"><button class="b" onclick="cp(document.getElementById('lk').value)">Sao chép</button></div><div id="st"></div><div id="sy" class="row" style="margin-top:8px;justify-content:flex-start"></div>${location.protocol=="file:"?'<p class="mu">Bạn đang mở file trên máy nên link chỉ dùng được sau khi đưa trang này lên GitHub Pages (đăng nhập Google cũng cần chạy trên domain đã thêm vào Authorized domains).</p>':""}</div>`
