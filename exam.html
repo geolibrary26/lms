@@ -339,14 +339,16 @@ async function flushLocal(){if(!U||!S.me||!S.rmFull)return;
  let auto=S.pend.filter(r=>ns.includes(r.id)||r.by==U.uid),n=0;
  for(const r of auto){try{await upOld(r);n++}catch(_){break}}
  if(n){S.recs=Object.values(S.rm).sort((a,b)=>b.t-a.t);toast("Đã tự đồng bộ "+n+" lượt cũ lên Firebase");try{list();sched();cv()}catch(_){}}}
-async function upOld(r){let o=Object.assign({},r);delete o.id;if(!o.day)o.day=dOf(r);
- await api("/"+r.id,"PUT",o);o.id=r.id;S.rm[r.id]=normRec(o);
- S.pend=S.pend.filter(x=>x.id!=r.id);ns_set(ns_get().filter(i=>i!=r.id))}
+async function upOld(r){let o=Object.assign({},r);o.id=r.id;if(!o.day)o.day=dOf(r);
+ try{await api("/"+r.id,"PUT",o)}
+ catch(x){if(!/401/.test(x.message)||o.by==U.uid)throw x;
+  o.by=U.uid;o.bn=S.me.name;o.be=U.email;await api("/"+r.id,"PUT",o);S.adopted=(S.adopted||0)+1}
+ S.rm[r.id]=normRec(Object.assign({},o));S.pend=S.pend.filter(x=>x.id!=r.id);ns_set(ns_get().filter(i=>i!=r.id))}
 async function syncOld(){let p=(S.pend||[]).slice();if(!p.length)return toast("Không có dữ liệu cũ cần đồng bộ");
  if(!confirm("Máy này có "+p.length+" lượt kiểm tra chưa có trên Firebase:\n"+p.slice(0,10).map(r=>"• "+r.n+" ("+dOf(r)+")").join("\n")+(p.length>10?"\n… và "+(p.length-10)+" lượt nữa":"")+"\n\nĐẩy lên Firebase để mọi thiết bị cùng thấy?"))return;
  let ok=0,er="";for(const r of p){try{await upOld(r);ok++}catch(x){er=x.message;break}}
  S.recs=Object.values(S.rm).sort((a,b)=>b.t-a.t);list();sched();cv();fbStatus();
- toast(er?"Đã đồng bộ "+ok+"/"+p.length+" lượt; dừng do lỗi: "+er:"Đã đồng bộ "+ok+" lượt lên Firebase")}
+ toast(er?"Đã đồng bộ "+ok+"/"+p.length+" lượt; dừng do lỗi: "+er+" — cần sửa Rules cho oral_exams (cho phép trợ giảng/quản trị ghi bản ghi mới)":"Đã đồng bộ "+ok+" lượt lên Firebase"+(S.adopted?" ("+S.adopted+" lượt được ghi dưới tên bạn do Rules yêu cầu)":""));S.adopted=0}
 async function reloadAll(){toast("Đang tải lại từ Firebase...");await Promise.all([loadRecs(1),loadProg()]);sched();list();pgl();cv();fbStatus()}
 function fbStatus(){let el=document.getElementById("fbs");if(!el)return;let f=S.fb||{},np=Object.keys(S.prog).length,p=S.pend||[],h="";
  h+=f.ok?`<span class="chip ok">Firebase: ${S.recs.length} lượt kết quả • ${np} đang kiểm tra • cập nhật ${new Date(f.t).toLocaleTimeString("vi-VN")}</span>`
