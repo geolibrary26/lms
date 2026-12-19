@@ -4242,15 +4242,18 @@ async function discover(key){
  if(Date.now()-cache.t<600000)return cache.l;
  try{const r=await fetch(GEM+'/models?pageSize=200&key='+key),j=await r.json();
   const l=(j.models||[]).filter(m=>(m.supportedGenerationMethods||[]).includes('generateContent')).map(m=>m.name.replace('models/','')).filter(okName).sort((a,b)=>ver(b)-ver(a)||a.localeCompare(b));
-  cache={t:Date.now(),l:l}}catch(e){cache={t:Date.now(),l:[]}}
+  if(l.length)cache={t:Date.now(),l:l}}catch(e){}
  return cache.l}
-async function callGem(model,key,data,think){
- const gc={maxOutputTokens:4000,temperature:0.3,responseMimeType:'application/json'};
- if(think){if(/gemini-2\.5/.test(model))gc.thinkingConfig={thinkingBudget:1024};else if(/gemini-[3-9]/.test(model))gc.thinkingConfig={thinkingLevel:'low'}}
- const r=await fetch(GEM+'/models/'+model+':generateContent?key='+key,{method:'POST',headers:{'content-type':'application/json'},signal:AbortSignal.timeout(45000),
-  body:JSON.stringify({systemInstruction:{parts:[{text:SYS}]},contents:[{role:'user',parts:[{text:'Dữ liệu kết quả làm bài (JSON):\n'+data}]}],generationConfig:gc})});
- const j=await r.json().catch(()=>({}));
- return{status:r.status,j:j,msg:(j.error&&j.error.message)||''}}
+async function callGem(model,key,data,mode){
+ const gc={maxOutputTokens:6000,temperature:0.3};
+ if(mode<2)gc.responseMimeType='application/json';
+ if(mode<1){if(/gemini-2\.5/.test(model))gc.thinkingConfig={thinkingBudget:1024};else if(/gemini-[3-9]/.test(model))gc.thinkingConfig={thinkingLevel:'low'}}
+ try{
+  const r=await fetch(GEM+'/models/'+model+':generateContent?key='+key,{method:'POST',headers:{'content-type':'application/json'},signal:AbortSignal.timeout(45000),
+   body:JSON.stringify({systemInstruction:{parts:[{text:SYS}]},contents:[{role:'user',parts:[{text:'Dữ liệu kết quả làm bài (JSON):\n'+data}]}],generationConfig:gc})});
+  const j=await r.json().catch(()=>({}));
+  return{status:r.status,j:j,msg:(j.error&&j.error.message)||''}
+ }catch(e){return{status:0,j:{},msg:'timeout/mất kết nối'}}}
 export default{async fetch(req,env){
  if(req.method==='OPTIONS')return new Response(null,{headers:CORS});
  if(req.method!=='POST')return J({error:{message:'Chỉ nhận POST'}},405);
@@ -4265,21 +4268,23 @@ export default{async fetch(req,env){
  const key=env.GEMINI_KEY;if(!key)return J({error:{message:'Máy chủ chưa cài GEMINI_KEY'}},500);
  // thứ tự thử: model ưu tiên (nếu hợp lệ) → danh sách mặc định → model mới dò được từ API
  const want=String(b.model||'').split(/[,\s]+/).filter(okName);
- const chain=[...new Set(want.concat(MODELS,await discover(key)))];
- let last={status:503,msg:'Không có model nào phản hồi'};
+ const found=await discover(key);
+ // chỉ thử model mà key này thực sự truy cập được (ListModels); nếu không dò được thì dùng danh sách mặc định
+ const pri=want.concat(MODELS),chain=[...new Set(found.length?pri.filter(m=>found.includes(m)).concat(found):pri)];
+ const errs=[];let last={status:503};
  for(const m of chain){
-  let r=await callGem(m,key,data,true);
-  if(r.status===400&&/think/i.test(r.msg))r=await callGem(m,key,data,false);
+  let r=await callGem(m,key,data,0);
+  if(r.status===400)r=await callGem(m,key,data,1);
+  if(r.status===400)r=await callGem(m,key,data,2);
   if(r.status===200){
    const c=(r.j.candidates||[])[0]||{},t=((c.content||{}).parts||[]).map(p=>p.text||'').join('');
-   if(!t){last={status:502,msg:'Model '+m+' không trả về nội dung'};continue}
-   return J({content:[{type:'text',text:t}],model_used:m})}
-  last=r;
+   if(t)return J({content:[{type:'text',text:t}],model_used:m});
+   errs.push(m+': trả về rỗng ('+(c.finishReason||(r.j.promptFeedback||{}).blockReason||'?')+')');continue}
+  last=r;errs.push(m+': '+r.status+' '+r.msg.slice(0,90));
   if(/API key not valid|API_KEY_INVALID/i.test(r.msg))return J({error:{message:'API key Gemini không đúng'}},401);
-  // hết hạn mức/credit (429), quá tải (5xx), model không còn (404), bị từ chối (403/400 theo model) → thử model kế tiếp
-  if([429,500,502,503,504,404,403,400].includes(r.status)||r.status===0)continue;
-  break}
- return J({error:{message:(last.status===429?'Tất cả model Gemini đều hết hạn mức/credit. Hãy thử lại sau hoặc nạp thêm. ':'')+last.msg}},last.status===429?429:503)}};
+  // mọi lỗi theo model (hết hạn mức/credit, quá tải, không còn khả dụng, từ chối...) → thử model kế tiếp
+ }
+ return J({error:{message:'Đã thử '+chain.length+' model nhưng đều lỗi — '+errs.join(' | ')}},last.status===429?429:503)}};
 `;
 window.BKaiHelp=()=>{const st=(n,t)=>'<div class="row" style="align-items:flex-start;gap:10px;margin-bottom:10px"><span class="si c1" style="width:28px;height:28px;border-radius:50%;font-weight:800;font-size:13px">'+n+'</span><div class="grow">'+t+'</div></div>';
  modal('Cài máy chủ AI cho học sinh (làm 1 lần)','<div class="small muted mb12">Học sinh không có API key; AI (Google Gemini) chạy qua một Cloudflare Worker (key được giấu trên máy chủ). Worker tự động chuyển sang model Gemini khác khi model đang dùng hết hạn mức/credit hoặc quá tải. Worker này chỉ nhận tài khoản học sinh đã liên kết, chỉ nhận dữ liệu kết quả làm bài và tự dựng câu lệnh — không thể dùng vào việc khác.</div>'+
