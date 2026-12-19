@@ -4222,12 +4222,68 @@ window.BKzip=async()=>{if(!BK.qrOk)return toast('Chưa tải được thư việ
 window.BKlinks=()=>exportXlsx('link-qr-sach-24-de',[['Đề','ID đề','Link làm bài online','Link quét phiếu trả lời','Số câu','Đang mở']].concat(bookList().map(([id,e])=>[e.title,id,lnk(id),e.sheet?LIBURL+'#/scan/'+id:'',xarr0(e.qs).length,e.open?'Có':'Không'])));
 const xarr0=x=>Array.isArray(x)?x:x&&typeof x=='object'?Object.values(x):[];
 /* ---------- cấu hình AI cho học sinh ---------- */
-window.BKaiSave=async()=>{const p=(document.getElementById('bkAiUrl').value||'').trim(),m=(document.getElementById('bkAiModel').value||'').trim()||'claude-sonnet-5-5';if(p&&!/^https:\/\//.test(p))return toast('Link phải bắt đầu bằng https://','err');
+window.BKaiSave=async()=>{const p=(document.getElementById('bkAiUrl').value||'').trim(),m=(document.getElementById('bkAiModel').value||'').trim().replace(/claude[^,\s]*/gi,'').replace(/^[,\s]+|[,\s]+$/g,'')||'gemini-3.7-flash';if(p&&!/^https:\/\//.test(p))return toast('Link phải bắt đầu bằng https://','err');
  try{await rdb.ref('lib/cfg').update({aiProxy:p||null,aiModel:m});BK.cfg.aiProxy=p;BK.cfg.aiModel=m;toast('Đã lưu cấu hình AI cho học sinh','ok');render()}catch(e){toast('Lỗi: '+e.message,'err')}};
-const AIW="// Cloudflare Worker — AI phân tích năng lực cho HỌC SINH GeoLibrary (giấu API key)\nconst FB_KEY='AIzaSyDKYJ4yMJQ-vxKkMQR4rLDC01npMhWPIbE';\nconst DB='https://csdl-dl-nthh-default-rtdb.asia-southeast1.firebasedatabase.app';\nconst CORS={'Access-Control-Allow-Origin':'*','Access-Control-Allow-Headers':'authorization,content-type','Access-Control-Allow-Methods':'POST,OPTIONS'};\nconst J=(o,s)=>new Response(JSON.stringify(o),{status:s||200,headers:{...CORS,'content-type':'application/json'}});\nconst SYS='Bạn là giáo viên Địa lí giàu kinh nghiệm bồi dưỡng học sinh giỏi (HSG) Địa lí tự nhiên Việt Nam. Dựa vào dữ liệu kết quả làm bài, hãy phân tích năng lực của học sinh và đề xuất việc cần học. Chỉ dựa trên dữ liệu được cung cấp, không bịa số liệu. Văn phong thân thiện, cụ thể, khích lệ. CHỈ trả về JSON hợp lệ, không kèm giải thích, theo đúng cấu trúc: {\"tong_quan\":\"2-3 câu nhận xét chung\",\"diem_manh\":[\"...\"],\"diem_yeu\":[{\"chuyen_de\":\"...\",\"nhan_xet\":\"nguyên nhân có thể và biểu hiện\"}],\"de_xuat\":[{\"chuyen_de\":\"...\",\"can_hoc\":\"kiến thức/kỹ năng cụ thể cần ôn\",\"cach_hoc\":\"cách ôn cụ thể\"}],\"ke_hoach\":[\"Ngày 1: ...\"],\"loi_khuyen\":\"1-2 câu\"}';\nexport default{async fetch(req,env){\n if(req.method==='OPTIONS')return new Response(null,{headers:CORS});\n if(req.method!=='POST')return J({error:{message:'Chỉ nhận POST'}},405);\n const tok=(req.headers.get('authorization')||'').replace(/^Bearer /,'');if(!tok)return J({error:{message:'Thiếu đăng nhập'}},401);\n const lk=await fetch('https://identitytoolkit.googleapis.com/v1/accounts:lookup?key='+FB_KEY,{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify({idToken:tok})});\n if(!lk.ok)return J({error:{message:'Phiên đăng nhập không hợp lệ'}},401);\n const uid=((await lk.json()).users||[{}])[0].localId;\n const a=await (await fetch(DB+'/accts/'+uid+'.json?auth='+tok)).json();\n if(!a||!a.sids)return J({error:{message:'Tài khoản học sinh chưa được liên kết'}},403);\n let b;try{b=await req.json()}catch(e){return J({error:{message:'Dữ liệu không hợp lệ'}},400)}\n const data=JSON.stringify(b.data||{});if(data.length>16000)return J({error:{message:'Dữ liệu quá lớn'}},413);\n const r=await fetch('https://api.anthropic.com/v1/messages',{method:'POST',headers:{'content-type':'application/json','x-api-key':env.ANTHROPIC_KEY,'anthropic-version':'2023-06-01'},\n  body:JSON.stringify({model:b.model||'claude-sonnet-5-5',max_tokens:2000,system:SYS,messages:[{role:'user',content:'Dữ liệu kết quả làm bài (JSON):\\n'+data}]})});\n return new Response(await r.text(),{status:r.status,headers:{...CORS,'content-type':'application/json'}})}};\n";
+const AIW=String.raw`// Cloudflare Worker — AI phân tích năng lực cho HỌC SINH GeoLibrary (Google Gemini, tự chuyển model khi hết hạn mức/credit)
+const FB_KEY='AIzaSyDKYJ4yMJQ-vxKkMQR4rLDC01npMhWPIbE';
+const DB='https://csdl-dl-nthh-default-rtdb.asia-southeast1.firebasedatabase.app';
+const GEM='https://generativelanguage.googleapis.com/v1beta';
+const CORS={'Access-Control-Allow-Origin':'*','Access-Control-Allow-Headers':'authorization,content-type','Access-Control-Allow-Methods':'POST,OPTIONS'};
+const J=(o,s)=>new Response(JSON.stringify(o),{status:s||200,headers:{...CORS,'content-type':'application/json'}});
+const SYS='Bạn là giáo viên Địa lí giàu kinh nghiệm bồi dưỡng học sinh giỏi (HSG) Địa lí tự nhiên Việt Nam. Dựa vào dữ liệu kết quả làm bài, hãy phân tích năng lực của học sinh và đề xuất việc cần học. Chỉ dựa trên dữ liệu được cung cấp, không bịa số liệu. Văn phong thân thiện, cụ thể, khích lệ. CHỈ trả về JSON hợp lệ, không kèm giải thích, theo đúng cấu trúc: {"tong_quan":"2-3 câu nhận xét chung","diem_manh":["..."],"diem_yeu":[{"chuyen_de":"...","nhan_xet":"nguyên nhân có thể và biểu hiện"}],"de_xuat":[{"chuyen_de":"...","can_hoc":"kiến thức/kỹ năng cụ thể cần ôn","cach_hoc":"cách ôn cụ thể"}],"ke_hoach":["Ngày 1: ..."],"loi_khuyen":"1-2 câu"}';
+// Toàn bộ model Gemini sinh văn bản bản ỔN ĐỊNH (đã loại gemini-2.0 và mọi bản preview/exp), theo thứ tự ưu tiên.
+// Worker còn tự dò thêm model mới qua API ListModels nên không cần sửa mã khi Google ra model mới.
+const MODELS=['gemini-3.7-flash','gemini-3.6-flash','gemini-3.5-flash','gemini-2.5-pro','gemini-2.5-flash','gemini-3.5-flash-lite','gemini-3.1-flash-lite','gemini-2.5-flash-lite'];
+const BAD=/(^|-)2\.0|preview|exp|tts|image|audio|live|embed|robot|computer|vision|aqa|learnlm|latest|transcribe|omni|translate|thinking/;
+const okName=n=>/^gemini-\d/.test(n)&&!BAD.test(n);
+const ver=n=>{const m=n.match(/gemini-(\d+(?:\.\d+)?)/);return m?parseFloat(m[1]):0};
+let cache={t:0,l:[]};
+async function discover(key){
+ if(Date.now()-cache.t<600000)return cache.l;
+ try{const r=await fetch(GEM+'/models?pageSize=200&key='+key),j=await r.json();
+  const l=(j.models||[]).filter(m=>(m.supportedGenerationMethods||[]).includes('generateContent')).map(m=>m.name.replace('models/','')).filter(okName).sort((a,b)=>ver(b)-ver(a)||a.localeCompare(b));
+  cache={t:Date.now(),l:l}}catch(e){cache={t:Date.now(),l:[]}}
+ return cache.l}
+async function callGem(model,key,data,think){
+ const gc={maxOutputTokens:4000,temperature:0.3,responseMimeType:'application/json'};
+ if(think){if(/gemini-2\.5/.test(model))gc.thinkingConfig={thinkingBudget:1024};else if(/gemini-[3-9]/.test(model))gc.thinkingConfig={thinkingLevel:'low'}}
+ const r=await fetch(GEM+'/models/'+model+':generateContent?key='+key,{method:'POST',headers:{'content-type':'application/json'},signal:AbortSignal.timeout(45000),
+  body:JSON.stringify({systemInstruction:{parts:[{text:SYS}]},contents:[{role:'user',parts:[{text:'Dữ liệu kết quả làm bài (JSON):\n'+data}]}],generationConfig:gc})});
+ const j=await r.json().catch(()=>({}));
+ return{status:r.status,j:j,msg:(j.error&&j.error.message)||''}}
+export default{async fetch(req,env){
+ if(req.method==='OPTIONS')return new Response(null,{headers:CORS});
+ if(req.method!=='POST')return J({error:{message:'Chỉ nhận POST'}},405);
+ const tok=(req.headers.get('authorization')||'').replace(/^Bearer /,'');if(!tok)return J({error:{message:'Thiếu đăng nhập'}},401);
+ const lk=await fetch('https://identitytoolkit.googleapis.com/v1/accounts:lookup?key='+FB_KEY,{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify({idToken:tok})});
+ if(!lk.ok)return J({error:{message:'Phiên đăng nhập không hợp lệ'}},401);
+ const uid=((await lk.json()).users||[{}])[0].localId;
+ const a=await (await fetch(DB+'/accts/'+uid+'.json?auth='+tok)).json();
+ if(!a||!a.sids)return J({error:{message:'Tài khoản học sinh chưa được liên kết'}},403);
+ let b;try{b=await req.json()}catch(e){return J({error:{message:'Dữ liệu không hợp lệ'}},400)}
+ const data=JSON.stringify(b.data||{});if(data.length>16000)return J({error:{message:'Dữ liệu quá lớn'}},413);
+ const key=env.GEMINI_KEY;if(!key)return J({error:{message:'Máy chủ chưa cài GEMINI_KEY'}},500);
+ // thứ tự thử: model ưu tiên (nếu hợp lệ) → danh sách mặc định → model mới dò được từ API
+ const want=String(b.model||'').split(/[,\s]+/).filter(okName);
+ const chain=[...new Set(want.concat(MODELS,await discover(key)))];
+ let last={status:503,msg:'Không có model nào phản hồi'};
+ for(const m of chain){
+  let r=await callGem(m,key,data,true);
+  if(r.status===400&&/think/i.test(r.msg))r=await callGem(m,key,data,false);
+  if(r.status===200){
+   const c=(r.j.candidates||[])[0]||{},t=((c.content||{}).parts||[]).map(p=>p.text||'').join('');
+   if(!t){last={status:502,msg:'Model '+m+' không trả về nội dung'};continue}
+   return J({content:[{type:'text',text:t}],model_used:m})}
+  last=r;
+  if(/API key not valid|API_KEY_INVALID/i.test(r.msg))return J({error:{message:'API key Gemini không đúng'}},401);
+  // hết hạn mức/credit (429), quá tải (5xx), model không còn (404), bị từ chối (403/400 theo model) → thử model kế tiếp
+  if([429,500,502,503,504,404,403,400].includes(r.status)||r.status===0)continue;
+  break}
+ return J({error:{message:(last.status===429?'Tất cả model Gemini đều hết hạn mức/credit. Hãy thử lại sau hoặc nạp thêm. ':'')+last.msg}},last.status===429?429:503)}};
+`;
 window.BKaiHelp=()=>{const st=(n,t)=>'<div class="row" style="align-items:flex-start;gap:10px;margin-bottom:10px"><span class="si c1" style="width:28px;height:28px;border-radius:50%;font-weight:800;font-size:13px">'+n+'</span><div class="grow">'+t+'</div></div>';
- modal('Cài máy chủ AI cho học sinh (làm 1 lần)','<div class="small muted mb12">Học sinh không có API key; AI chạy qua một Cloudflare Worker (key được giấu trên máy chủ). Worker này chỉ nhận tài khoản học sinh đã liên kết, chỉ nhận dữ liệu kết quả làm bài và tự dựng câu lệnh — không thể dùng vào việc khác.</div>'+
- st(1,'Lấy API key tại <b>console.anthropic.com</b>.')+st(2,'<b>dash.cloudflare.com</b> → Workers &amp; Pages → Create → Worker → Deploy → <b>Edit code</b>, xoá mã mẫu, dán mã bên dưới → Deploy.')+st(3,'Worker → Settings → Variables and Secrets → thêm <b>Secret</b> tên <code>ANTHROPIC_KEY</code> = API key → Deploy.')+st(4,'Sao chép link Worker (<code>https://ten.ten.workers.dev</code>), dán vào ô “Link máy chủ AI cho học sinh” rồi Lưu.')+
+ modal('Cài máy chủ AI cho học sinh (làm 1 lần)','<div class="small muted mb12">Học sinh không có API key; AI (Google Gemini) chạy qua một Cloudflare Worker (key được giấu trên máy chủ). Worker tự động chuyển sang model Gemini khác khi model đang dùng hết hạn mức/credit hoặc quá tải. Worker này chỉ nhận tài khoản học sinh đã liên kết, chỉ nhận dữ liệu kết quả làm bài và tự dựng câu lệnh — không thể dùng vào việc khác.</div>'+
+ st(1,'Lấy API key Gemini tại <b>aistudio.google.com/apikey</b>.')+st(2,'<b>dash.cloudflare.com</b> → Workers &amp; Pages → Create → Worker → Deploy → <b>Edit code</b>, xoá mã mẫu, dán mã bên dưới → Deploy.')+st(3,'Worker → Settings → Variables and Secrets → thêm <b>Secret</b> tên <code>GEMINI_KEY</code> = API key Gemini → Deploy.')+st(4,'Sao chép link Worker (<code>https://ten.ten.workers.dev</code>), dán vào ô “Link máy chủ AI cho học sinh” rồi Lưu.')+
  '<div class="row between mb8 mt16"><b>Mã Worker</b><button class="btn sm" onclick="copyText(window.BK_AIW)">Sao chép mã</button></div><pre class="code" style="max-height:260px">'+esc(AIW)+'</pre>','<button class="btn" onclick="closeModal()">Đóng</button>',true)};
 window.BK_AIW=AIW;
 /* ---------- giao diện ---------- */
@@ -4245,7 +4301,7 @@ window.vLibBook=()=>{bkLoad();const hd=pageHead('Sách 24 đề · Excel & QR','
  h+=L.length?'<div class="card" style="overflow-x:auto;padding:0"><table class="tbl"><thead><tr><th>QR</th><th>Đề</th><th>Câu</th><th>Link làm bài</th><th>Mở</th><th></th></tr></thead><tbody>'+L.map(([id,e])=>'<tr><td style="width:84px">'+(BK.qrOk?'<img alt="" width="72" height="72" src="'+qrUrl(lnk(id),240)+'">':'')+'</td><td><b>'+E(e.title)+'</b>'+(e.tong?' <span class="pill pill-blue">Tổng hợp</span>':'')+(e.sheet?' <span class="pill pill-grn">Quét phiếu</span>':'')+'<div class="small muted">ID '+E(id)+'</div></td><td>'+xarr0(e.qs).length+'</td><td class="small" style="word-break:break-all;max-width:320px">'+E(lnk(id))+'</td><td><input type="checkbox" '+(e.open?'checked':'')+' onchange="BKopenSet(\''+id+'\',this.checked)"></td><td style="white-space:nowrap"><button class="btn sm" onclick="BKcopy(\''+id+'\')">Sao chép</button> <button class="btn sm" onclick="BKqr(\''+id+'\')">Tải QR</button> <a class="btn sm" target="_blank" rel="noopener" href="'+E(lnk(id))+'">Mở</a></td></tr>').join('')+'</tbody></table></div>':'<div class="card empty">Chưa có đề sách nào. Bấm “Chọn file .xlsx” để nhập bộ đề.</div>';
  const sa=typeof isSA==='function'&&isSA(),ai=BK.cfg.aiProxy;
  h+='<div class="card mt16"><div class="b mb12">AI phân tích năng lực cho học sinh</div><div class="row wrap mb12" style="gap:8px">'+(ai?'<span class="pill pill-grn">Đã bật AI</span>':'<span class="pill pill-amber">Chưa bật — học sinh vẫn xem được phân tích tự động theo chuyên đề</span>')+'</div>'+
-  (sa?'<div class="cols2"><div class="field"><label>Link máy chủ AI cho học sinh (Cloudflare Worker)</label><input class="inp" id="bkAiUrl" placeholder="https://….workers.dev" value="'+E(BK.cfg.aiProxy||'')+'"></div><div class="field"><label>Model</label><input class="inp" id="bkAiModel" value="'+E(BK.cfg.aiModel||'claude-sonnet-5-5')+'"></div></div><div class="row wrap" style="gap:8px"><button class="btn pri" onclick="BKaiSave()">Lưu</button><button class="btn" onclick="BKaiHelp()">'+ic('info',14)+' Hướng dẫn &amp; mã Worker</button></div>':'<div class="small muted">Chỉ superadmin cấu hình được mục này.</div>')+'</div>';
+  (sa?'<div class="cols2"><div class="field"><label>Link máy chủ AI cho học sinh (Cloudflare Worker)</label><input class="inp" id="bkAiUrl" placeholder="https://….workers.dev" value="'+E(BK.cfg.aiProxy||'')+'"></div><div class="field"><label>Model ưu tiên (có thể nhập nhiều, cách nhau dấu phẩy)</label><input class="inp" id="bkAiModel" value="'+E(/claude/i.test(BK.cfg.aiModel||'')?'gemini-3.7-flash':(BK.cfg.aiModel||'gemini-3.7-flash'))+'"><div class="small muted mt8">Hết hạn mức/credit hoặc quá tải thì Worker tự chuyển lần lượt: gemini-3.7-flash → 3.6-flash → 3.5-flash → 2.5-pro → 2.5-flash → 3.5-flash-lite → 3.1-flash-lite → 2.5-flash-lite (không dùng 2.0 và bản preview; tự dò thêm model ổn định mới).</div></div></div><div class="row wrap" style="gap:8px"><button class="btn pri" onclick="BKaiSave()">Lưu</button><button class="btn" onclick="BKaiHelp()">'+ic('info',14)+' Hướng dẫn &amp; mã Worker</button></div>':'<div class="small muted">Chỉ superadmin cấu hình được mục này.</div>')+'</div>';
  return h};
 window.BK_cancel=()=>{BK.imp=null;render()};
 })();
